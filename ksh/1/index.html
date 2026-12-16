@@ -382,12 +382,13 @@
             alert("تم لصق بيانات الركاب بنجاح!");
         });
 
-        // --- توليد PDF بنصوص قابلة للنسخ باستخدام pdf-lib مع مراعاة استخدام الجوال ---
-        const ARABIC_FONT_URL = "./NotoNaskhArabic-Regular.ttf";
+        // --- توليد PDF بنصوص قابلة للنسخ باستخدام pdf-lib ---
+        // ضع ملف Amiri-Regular.ttf في نفس مجلد الصفحة أو غيّر المسار إلى مسار الملف المرفوع
+        const ARABIC_FONT_URL = "./Amiri-Regular.ttf";
         const DESIGN_WIDTH = 794;
         const DESIGN_HEIGHT = 1122.5;
 
-        async function fetchBytesWithTimeout(url, timeoutMs = 4500) {
+        async function fetchBytesWithTimeout(url, timeoutMs = 6000) {
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), timeoutMs);
             try {
@@ -408,38 +409,22 @@
             return { x, boxWidth, yTop };
         }
 
-        function drawSelectableText(page, text, leftPx, topPx, widthPx, fontSize, primaryFont, fallbackFont, pageWidthPt, pageHeightPt, rgbColor) {
-            if (!text) return;
-            const { x, boxWidth, yTop } = pxToPdfCoords(leftPx, topPx, widthPx, pageWidthPt, pageHeightPt);
-
+        function drawSelectableText(page, text, leftPx, topPx, widthPx, fontSize, font, pageWidthPt, pageHeightPt, rgbColor) {
+            if (!text || !font) return;
             try {
-                const textWidth = primaryFont.widthOfTextAtSize(text, fontSize);
+                const { x, boxWidth, yTop } = pxToPdfCoords(leftPx, topPx, widthPx, pageWidthPt, pageHeightPt);
+                const textWidth = font.widthOfTextAtSize(text, fontSize);
                 const centeredX = x + Math.max(0, (boxWidth - textWidth) / 2);
+
                 page.drawText(text, {
                     x: centeredX,
                     y: yTop - fontSize,
                     size: fontSize,
-                    font: primaryFont,
+                    font: font,
                     color: rgbColor
                 });
-            } catch (primaryErr) {
-                // رسم الأحرف المدعومة بالخط الاحتياطي (مثل الأرقام والإنجليزية) دون إسقاط الملف
-                const asciiSafe = text.replace(/[^\x20-\x7E]/g, "");
-                if (asciiSafe && fallbackFont) {
-                    try {
-                        const textWidth = fallbackFont.widthOfTextAtSize(asciiSafe, fontSize);
-                        const centeredX = x + Math.max(0, (boxWidth - textWidth) / 2);
-                        page.drawText(asciiSafe, {
-                            x: centeredX,
-                            y: yTop - fontSize,
-                            size: fontSize,
-                            font: fallbackFont,
-                            color: rgbColor
-                        });
-                    } catch (fallbackErr) {
-                        console.warn(fallbackErr);
-                    }
-                }
+            } catch (drawErr) {
+                console.warn("تعذر رسم النص بالخط المحدد:", text, drawErr);
             }
         }
 
@@ -452,14 +437,13 @@
                 pdfDoc.registerFontkit(fk);
             }
 
-            const fallbackFont = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
-            let primaryFont = fallbackFont;
-
+            let arabicFont = null;
             try {
-                const fontBytes = await fetchBytesWithTimeout(ARABIC_FONT_URL, 4500);
-                primaryFont = await pdfDoc.embedFont(fontBytes, { subset: false });
+                const fontBytes = await fetchBytesWithTimeout(ARABIC_FONT_URL, 6000);
+                arabicFont = await pdfDoc.embedFont(fontBytes, { subset: false });
             } catch (fontErr) {
-                console.warn("تعذر تحميل الخط العربي على الجوال، سيتم استخدام الخط الاحتياطي:", fontErr);
+                console.error("فشل تحميل أو تضمين الخط العربي:", fontErr);
+                arabicFont = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
             }
 
             const pageConfigs = [
@@ -477,7 +461,7 @@
                 const page = pdfDoc.addPage([a4WidthPt, a4HeightPt]);
 
                 try {
-                    const imgBytes = await fetchBytesWithTimeout(cfg.bgUrl, 5000);
+                    const imgBytes = await fetchBytesWithTimeout(cfg.bgUrl, 6000);
                     const bgImage = await pdfDoc.embedJpg(imgBytes);
                     page.drawImage(bgImage, {
                         x: 0,
@@ -505,7 +489,7 @@
                         const el = document.querySelector(`#page1 ${f.selector}`);
                         const text = el ? el.value.trim() : "";
                         if (!text) return;
-                        drawSelectableText(page, text, f.left, f.top, f.width, f.size, primaryFont, fallbackFont, a4WidthPt, a4HeightPt, rgb(0, 0, 0));
+                        drawSelectableText(page, text, f.left, f.top, f.width, f.size, arabicFont, a4WidthPt, a4HeightPt, rgb(0, 0, 0));
                     });
 
                     const startTop = 550;
@@ -522,7 +506,7 @@
                             const inp = document.querySelector(`#passenger-inputs input[data-save="${c.save}"]`);
                             const val = inp ? inp.value.trim() : "";
                             if (!val) return;
-                            drawSelectableText(page, val, c.left, topPx, c.width, 11, primaryFont, fallbackFont, a4WidthPt, a4HeightPt, rgb(0, 0, 0));
+                            drawSelectableText(page, val, c.left, topPx, c.width, 11, arabicFont, a4WidthPt, a4HeightPt, rgb(0, 0, 0));
                         });
                     }
                 }
