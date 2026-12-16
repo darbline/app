@@ -6,7 +6,9 @@
     <title>كشف الركاب</title>
     <!-- استدعاء مكتبة FontAwesome للأيقونات -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <!-- مكتبة pdf-lib لإنشاء ملف PDF بنصوص حقيقية قابلة للنسخ -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://unpkg.com/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
     <style>
         /* التعديلات الأساسية لضمان عدم القص */
         * { box-sizing: border-box; -webkit-print-color-adjust: exact; }
@@ -23,7 +25,7 @@
         .toolbar { width: 100%; background: #333; padding: 15px; position: sticky; top: 0; z-index: 1000; text-align: center; }
         
         /* تعديل الأزرار لتصبح عمودية وتحتوي على النص العربي والإنجليزي */
-        .share-btn, .print-btn, .back-btn, .clear-btn, .copy-btn, .paste-btn, .inspection-btn { 
+        .share-btn, .download-btn, .print-btn, .back-btn, .clear-btn, .copy-btn, .paste-btn, .inspection-btn { 
             padding: 8px 16px; 
             border: none; 
             border-radius: 12px; 
@@ -41,7 +43,7 @@
             min-width: 110px;
         }
 
-        .share-btn:disabled {
+        .share-btn:disabled, .download-btn:disabled {
             opacity: 0.65;
             cursor: not-allowed;
         }
@@ -55,6 +57,7 @@
         }
         
         .share-btn { background: #25d366; } /* لون واتساب */
+        .download-btn { background: #3498db; }
         .print-btn { background: #e67e22; }
         .copy-btn { background: #2980b9; }
         .paste-btn { background: #8e44ad; }
@@ -131,6 +134,10 @@
             <span>واتساب PDF</span>
             <span class="btn-en">WhatsApp PDF</span>
         </button>
+        <button id="downloadPdfBtn" class="download-btn">
+            <span><i class="fa-solid fa-file-pdf"></i> تحميل PDF</span>
+            <span class="btn-en">Download PDF</span>
+        </button>
         <button id="printBtn" class="print-btn">
             <span><i class="fa-solid fa-print"></i> طباعة كمبيوتر</span>
             <span class="btn-en">Print</span>
@@ -185,24 +192,52 @@
         }
         container.innerHTML = rowsHtml;
 
-        // --- تحديد النص تلقائياً عند التنقل داخل خانات جدول الركاب ---
+        // --- تحديد النص تلقائياً عند التنقل، وإزالته عند الضغط فوق التحديد ---
         const passengerInputs = document.querySelectorAll('#passenger-inputs input');
+        let justSelectedInput = null;
 
         function selectInputText(input) {
             requestAnimationFrame(() => {
                 if (input.value && input.value.length > 0) {
                     input.select();
                     input.setSelectionRange(0, input.value.length);
+                    justSelectedInput = input;
+                    setTimeout(() => {
+                        if (justSelectedInput === input) {
+                            justSelectedInput = null;
+                        }
+                    }, 350);
                 }
             });
         }
 
+        function hasFullSelection(input) {
+            if (!input.value || input.value.length === 0) return false;
+            const start = input.selectionStart ?? 0;
+            const end = input.selectionEnd ?? 0;
+            return start === 0 && end === input.value.length;
+        }
+
         passengerInputs.forEach(input => {
             input.addEventListener('focus', () => selectInputText(input));
-            input.addEventListener('mouseup', (e) => {
-                if (input.value && input.value.length > 0 && window.getSelection().toString() === '') {
+
+            input.addEventListener('pointerdown', (e) => {
+                if (
+                    document.activeElement === input &&
+                    hasFullSelection(input) &&
+                    justSelectedInput !== input
+                ) {
                     e.preventDefault();
-                    selectInputText(input);
+                    requestAnimationFrame(() => {
+                        input.setSelectionRange(input.value.length, input.value.length);
+                    });
+                }
+            });
+
+            input.addEventListener('mouseup', (e) => {
+                if (justSelectedInput === input && input.value && input.value.length > 0) {
+                    e.preventDefault();
+                    justSelectedInput = null;
                 }
             });
         });
@@ -272,14 +307,10 @@
             } 
         }
 
-        // --- مسار زر تقرير الفحص (ضع المسار المطلوب هنا لاحقاً) ---
-        const TARGET_URL = "../../tq/1/index.html";
+        // --- مسار زر تقرير الفحص ---
+        const TARGET_URL = "../tq/1/index.html";
 
         function goToInspectionReport() {
-            if (!TARGET_URL) {
-                alert("لم يتم تحديد مسار تقرير الفحص بعد.");
-                return;
-            }
             window.location.href = TARGET_URL;
         }
 
@@ -350,55 +381,185 @@
             alert("تم لصق بيانات الركاب بنجاح!");
         });
 
-        // --- مشاركة PDF بدون رسائل خطأ أو تحميل إضافي بعد المشاركة ---
-        document.getElementById('shareBtn').addEventListener('click', async function() {
-            const btn = this;
-            const element = document.getElementById('pdf-content');
-            
-            btn.disabled = true;
-            element.classList.add('exporting');
-            
-            const opt = {
-                margin: 0,
-                filename: 'كشف_الركاب.pdf',
-                image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: { 
-                    scale: 2,           
-                    useCORS: true, 
-                    logging: false,
-                    letterRendering: true,
-                    allowTaint: false,
-                    scrollX: 0,         
-                    scrollY: 0,
-                    windowWidth: 794    
-                },
-                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-                pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
-            };
+        // --- توليد PDF بنصوص قابلة للنسخ باستخدام pdf-lib ---
+        // ضع مسار خط TTF محلي أو رابط يدعم CORS مثل: './NotoNaskhArabic-Regular.ttf'
+        const ARABIC_FONT_URL = "./NotoNaskhArabic-Regular.ttf";
+        const DESIGN_WIDTH = 794;
+        const DESIGN_HEIGHT = 1122.5; // تقريباً 297mm عند 794px عرض
 
+        async function fetchBytes(url) {
+            const res = await fetch(url);
+            if (!res.ok) {
+                throw new Error(`تعذر تحميل الملف: ${url}`);
+            }
+            return new Uint8Array(await res.arrayBuffer());
+        }
+
+        function pxToPdfCoords(leftPx, topPx, widthPx, pageWidthPt, pageHeightPt) {
+            const x = (leftPx / DESIGN_WIDTH) * pageWidthPt;
+            const boxWidth = (widthPx / DESIGN_WIDTH) * pageWidthPt;
+            const yTop = pageHeightPt - ((topPx / DESIGN_HEIGHT) * pageHeightPt);
+            return { x, boxWidth, yTop };
+        }
+
+        async function buildSelectablePdfBlob() {
+            const { PDFDocument, rgb } = PDFLib;
+            const pdfDoc = await PDFDocument.create();
+
+            if (window.fontkit) {
+                pdfDoc.registerFontkit(window.fontkit);
+            }
+
+            let embeddedFont = null;
             try {
-                window.scrollTo(0, 0);
-                
-                const pdfWorker = html2pdf().set(opt).from(element);
-                
-                if (navigator.share && navigator.canShare) {
-                    const pdfBlob = await pdfWorker.output('blob');
-                    const file = new File([pdfBlob], "كشف_الركاب.pdf", { type: "application/pdf" });
-                    
-                    if (navigator.canShare({ files: [file] })) {
-                        await navigator.share({
-                            files: [file],
-                            title: 'كشف الركاب'
-                        });
-                        return;
-                    }
+                const fontBytes = await fetchBytes(ARABIC_FONT_URL);
+                embeddedFont = await pdfDoc.embedFont(fontBytes, { subset: true });
+            } catch (fontErr) {
+                console.warn("لم يتم تحميل الخط العربي، سيتم استخدام خط افتراضي للنصوص اللاتينية/الأرقام:", fontErr);
+                embeddedFont = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+            }
+
+            const pageConfigs = [
+                { id: "page1", bgUrl: "0001.jpg" },
+                { id: "page2", bgUrl: "0002.jpg" },
+                { id: "page3", bgUrl: "0003.jpg" },
+                { id: "page4", bgUrl: "0004.jpg" }
+            ];
+
+            // أبعاد A4 بالنقاط (Points)
+            const a4WidthPt = 595.28;
+            const a4HeightPt = 841.89;
+
+            for (let pIndex = 0; pIndex < pageConfigs.length; pIndex++) {
+                const cfg = pageConfigs[pIndex];
+                const page = pdfDoc.addPage([a4WidthPt, a4HeightPt]);
+
+                try {
+                    const imgBytes = await fetchBytes(cfg.bgUrl);
+                    const bgImage = await pdfDoc.embedJpg(imgBytes);
+                    page.drawImage(bgImage, {
+                        x: 0,
+                        y: 0,
+                        width: a4WidthPt,
+                        height: a4HeightPt
+                    });
+                } catch (imgErr) {
+                    console.warn(`تعذر تحميل خلفية ${cfg.bgUrl}:`, imgErr);
                 }
 
-                await pdfWorker.save();
+                if (pIndex === 0) {
+                    const fieldMap = [
+                        { selector: ".inp-date2-top", left: 55, top: 349, width: 130, size: 11 },
+                        { selector: ".inp-date-top", left: 55, top: 365, width: 130, size: 11 },
+                        { selector: ".plate-num", left: 210, top: 425, width: 120, size: 11 },
+                        { selector: ".driver-name", left: 343, top: 425, width: 190, size: 11 },
+                        { selector: ".id-num", left: 542, top: 425, width: 110, size: 11 },
+                        { selector: ".phone-num", left: 665, top: 425, width: 84, size: 11 },
+                        { selector: ".from-loc", left: 48, top: 455, width: 235, size: 11 },
+                        { selector: ".to-loc", left: 417, top: 455, width: 211, size: 11 }
+                    ];
+
+                    fieldMap.forEach((f) => {
+                        const el = document.querySelector(`#page1 ${f.selector}`);
+                        const text = el ? el.value.trim() : "";
+                        if (!text) return;
+
+                        const { x, boxWidth, yTop } = pxToPdfCoords(f.left, f.top, f.width, a4WidthPt, a4HeightPt);
+                        const textWidth = embeddedFont.widthOfTextAtSize(text, f.size);
+                        const centeredX = x + Math.max(0, (boxWidth - textWidth) / 2);
+
+                        page.drawText(text, {
+                            x: centeredX,
+                            y: yTop - f.size,
+                            size: f.size,
+                            font: embeddedFont,
+                            color: rgb(0, 0, 0)
+                        });
+                    });
+
+                    const startTop = 550;
+                    const rowHeight = 27.5;
+                    for (let i = 0; i < 16; i++) {
+                        const topPx = startTop + (i * rowHeight);
+                        const cols = [
+                            { save: `n${i}`, left: 420, width: 285 },
+                            { save: `nat${i}`, left: 285, width: 120 },
+                            { save: `p${i}`, left: 55, width: 220 }
+                        ];
+
+                        cols.forEach((c) => {
+                            const inp = document.querySelector(`#passenger-inputs input[data-save="${c.save}"]`);
+                            const val = inp ? inp.value.trim() : "";
+                            if (!val) return;
+
+                            const fontSize = 11;
+                            const { x, boxWidth, yTop } = pxToPdfCoords(c.left, topPx, c.width, a4WidthPt, a4HeightPt);
+                            const textWidth = embeddedFont.widthOfTextAtSize(val, fontSize);
+                            const centeredX = x + Math.max(0, (boxWidth - textWidth) / 2);
+
+                            page.drawText(val, {
+                                x: centeredX,
+                                y: yTop - fontSize,
+                                size: fontSize,
+                                font: embeddedFont,
+                                color: rgb(0, 0, 0)
+                            });
+                        });
+                    }
+                }
+            }
+
+            const pdfBytes = await pdfDoc.save();
+            return new Blob([pdfBytes], { type: "application/pdf" });
+        }
+
+        function triggerBlobDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+        }
+
+        // --- تحميل ملف PDF مباشرة (نصوص قابلة للنسخ) ---
+        document.getElementById('downloadPdfBtn').addEventListener('click', async function() {
+            const btn = this;
+            btn.disabled = true;
+
+            try {
+                const pdfBlob = await buildSelectablePdfBlob();
+                triggerBlobDownload(pdfBlob, "كشف_الركاب.pdf");
             } catch (err) {
                 console.error(err);
             } finally {
-                element.classList.remove('exporting');
+                btn.disabled = false;
+            }
+        });
+
+        // --- مشاركة PDF بنصوص قابلة للنسخ بدون رسائل خطأ أو تحميل إضافي ---
+        document.getElementById('shareBtn').addEventListener('click', async function() {
+            const btn = this;
+            btn.disabled = true;
+
+            try {
+                const pdfBlob = await buildSelectablePdfBlob();
+                const file = new File([pdfBlob], "كشف_الركاب.pdf", { type: "application/pdf" });
+
+                if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({
+                        files: [file],
+                        title: 'كشف الركاب'
+                    });
+                    return;
+                }
+
+                triggerBlobDownload(pdfBlob, "كشف_الركاب.pdf");
+            } catch (err) {
+                console.error(err);
+            } finally {
                 btn.disabled = false;
             }
         });
