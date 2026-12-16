@@ -41,6 +41,7 @@
             gap: 2px;
             vertical-align: middle;
             min-width: 110px;
+            -webkit-tap-highlight-color: transparent;
         }
 
         .share-btn:disabled, .download-btn:disabled {
@@ -381,18 +382,23 @@
             alert("تم لصق بيانات الركاب بنجاح!");
         });
 
-        // --- توليد PDF بنصوص قابلة للنسخ باستخدام pdf-lib ---
-        // ضع مسار خط TTF محلي أو رابط يدعم CORS مثل: './NotoNaskhArabic-Regular.ttf'
+        // --- توليد PDF بنصوص قابلة للنسخ باستخدام pdf-lib مع مراعاة استخدام الجوال ---
         const ARABIC_FONT_URL = "./NotoNaskhArabic-Regular.ttf";
         const DESIGN_WIDTH = 794;
-        const DESIGN_HEIGHT = 1122.5; // تقريباً 297mm عند 794px عرض
+        const DESIGN_HEIGHT = 1122.5;
 
-        async function fetchBytes(url) {
-            const res = await fetch(url);
-            if (!res.ok) {
-                throw new Error(`تعذر تحميل الملف: ${url}`);
+        async function fetchBytesWithTimeout(url, timeoutMs = 4500) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                const res = await fetch(url, { mode: "cors", signal: controller.signal });
+                if (!res.ok) {
+                    throw new Error(`تعذر تحميل الملف: ${url} (${res.status})`);
+                }
+                return new Uint8Array(await res.arrayBuffer());
+            } finally {
+                clearTimeout(timer);
             }
-            return new Uint8Array(await res.arrayBuffer());
         }
 
         function pxToPdfCoords(leftPx, topPx, widthPx, pageWidthPt, pageHeightPt) {
@@ -402,21 +408,58 @@
             return { x, boxWidth, yTop };
         }
 
+        function drawSelectableText(page, text, leftPx, topPx, widthPx, fontSize, primaryFont, fallbackFont, pageWidthPt, pageHeightPt, rgbColor) {
+            if (!text) return;
+            const { x, boxWidth, yTop } = pxToPdfCoords(leftPx, topPx, widthPx, pageWidthPt, pageHeightPt);
+
+            try {
+                const textWidth = primaryFont.widthOfTextAtSize(text, fontSize);
+                const centeredX = x + Math.max(0, (boxWidth - textWidth) / 2);
+                page.drawText(text, {
+                    x: centeredX,
+                    y: yTop - fontSize,
+                    size: fontSize,
+                    font: primaryFont,
+                    color: rgbColor
+                });
+            } catch (primaryErr) {
+                // رسم الأحرف المدعومة بالخط الاحتياطي (مثل الأرقام والإنجليزية) دون إسقاط الملف
+                const asciiSafe = text.replace(/[^\x20-\x7E]/g, "");
+                if (asciiSafe && fallbackFont) {
+                    try {
+                        const textWidth = fallbackFont.widthOfTextAtSize(asciiSafe, fontSize);
+                        const centeredX = x + Math.max(0, (boxWidth - textWidth) / 2);
+                        page.drawText(asciiSafe, {
+                            x: centeredX,
+                            y: yTop - fontSize,
+                            size: fontSize,
+                            font: fallbackFont,
+                            color: rgbColor
+                        });
+                    } catch (fallbackErr) {
+                        console.warn(fallbackErr);
+                    }
+                }
+            }
+        }
+
         async function buildSelectablePdfBlob() {
             const { PDFDocument, rgb } = PDFLib;
             const pdfDoc = await PDFDocument.create();
 
-            if (window.fontkit) {
-                pdfDoc.registerFontkit(window.fontkit);
+            const fk = window.fontkit || (typeof fontkit !== "undefined" ? fontkit : null);
+            if (fk && typeof pdfDoc.registerFontkit === "function") {
+                pdfDoc.registerFontkit(fk);
             }
 
-            let embeddedFont = null;
+            const fallbackFont = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+            let primaryFont = fallbackFont;
+
             try {
-                const fontBytes = await fetchBytes(ARABIC_FONT_URL);
-                embeddedFont = await pdfDoc.embedFont(fontBytes, { subset: true });
+                const fontBytes = await fetchBytesWithTimeout(ARABIC_FONT_URL, 4500);
+                primaryFont = await pdfDoc.embedFont(fontBytes, { subset: false });
             } catch (fontErr) {
-                console.warn("لم يتم تحميل الخط العربي، سيتم استخدام خط افتراضي للنصوص اللاتينية/الأرقام:", fontErr);
-                embeddedFont = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+                console.warn("تعذر تحميل الخط العربي على الجوال، سيتم استخدام الخط الاحتياطي:", fontErr);
             }
 
             const pageConfigs = [
@@ -426,7 +469,6 @@
                 { id: "page4", bgUrl: "0004.jpg" }
             ];
 
-            // أبعاد A4 بالنقاط (Points)
             const a4WidthPt = 595.28;
             const a4HeightPt = 841.89;
 
@@ -435,7 +477,7 @@
                 const page = pdfDoc.addPage([a4WidthPt, a4HeightPt]);
 
                 try {
-                    const imgBytes = await fetchBytes(cfg.bgUrl);
+                    const imgBytes = await fetchBytesWithTimeout(cfg.bgUrl, 5000);
                     const bgImage = await pdfDoc.embedJpg(imgBytes);
                     page.drawImage(bgImage, {
                         x: 0,
@@ -463,18 +505,7 @@
                         const el = document.querySelector(`#page1 ${f.selector}`);
                         const text = el ? el.value.trim() : "";
                         if (!text) return;
-
-                        const { x, boxWidth, yTop } = pxToPdfCoords(f.left, f.top, f.width, a4WidthPt, a4HeightPt);
-                        const textWidth = embeddedFont.widthOfTextAtSize(text, f.size);
-                        const centeredX = x + Math.max(0, (boxWidth - textWidth) / 2);
-
-                        page.drawText(text, {
-                            x: centeredX,
-                            y: yTop - f.size,
-                            size: f.size,
-                            font: embeddedFont,
-                            color: rgb(0, 0, 0)
-                        });
+                        drawSelectableText(page, text, f.left, f.top, f.width, f.size, primaryFont, fallbackFont, a4WidthPt, a4HeightPt, rgb(0, 0, 0));
                     });
 
                     const startTop = 550;
@@ -491,19 +522,7 @@
                             const inp = document.querySelector(`#passenger-inputs input[data-save="${c.save}"]`);
                             const val = inp ? inp.value.trim() : "";
                             if (!val) return;
-
-                            const fontSize = 11;
-                            const { x, boxWidth, yTop } = pxToPdfCoords(c.left, topPx, c.width, a4WidthPt, a4HeightPt);
-                            const textWidth = embeddedFont.widthOfTextAtSize(val, fontSize);
-                            const centeredX = x + Math.max(0, (boxWidth - textWidth) / 2);
-
-                            page.drawText(val, {
-                                x: centeredX,
-                                y: yTop - fontSize,
-                                size: fontSize,
-                                font: embeddedFont,
-                                color: rgb(0, 0, 0)
-                            });
+                            drawSelectableText(page, val, c.left, topPx, c.width, 11, primaryFont, fallbackFont, a4WidthPt, a4HeightPt, rgb(0, 0, 0));
                         });
                     }
                 }
@@ -521,10 +540,10 @@
             document.body.appendChild(a);
             a.click();
             a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
         }
 
-        // --- تحميل ملف PDF مباشرة (نصوص قابلة للنسخ) ---
+        // --- تحميل ملف PDF مباشرة على الجوال ---
         document.getElementById('downloadPdfBtn').addEventListener('click', async function() {
             const btn = this;
             btn.disabled = true;
@@ -539,7 +558,7 @@
             }
         });
 
-        // --- مشاركة PDF بنصوص قابلة للنسخ بدون رسائل خطأ أو تحميل إضافي ---
+        // --- مشاركة PDF عبر الجوال بدون رسائل خطأ أو تحميل إضافي بعد المشاركة ---
         document.getElementById('shareBtn').addEventListener('click', async function() {
             const btn = this;
             btn.disabled = true;
