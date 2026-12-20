@@ -2,36 +2,46 @@
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=794, initial-scale=1.0"> 
+    <meta name="viewport" content="width=794, initial-scale=1.0">
     <title>كشف الركاب</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <style>
-        /* إصلاح قاعدة box-sizing */
         *, *::before, *::after { box-sizing: border-box; -webkit-print-color-adjust: exact; }
-        
-        body { 
-            background-color: #525659; 
-            margin: 0; padding: 0; 
-            display: flex; flex-direction: column; align-items: center; 
-            font-family: 'Arial', sans-serif; 
+
+        body {
+            background-color: #525659;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-family: 'Arial', sans-serif;
         }
 
-        .toolbar { width: 100%; background: #333; padding: 15px; position: sticky; top: 0; z-index: 1000; text-align: center; }
-        
-        .share-btn, .print-btn, .back-btn, .clear-btn, .download-btn { 
-            padding: 8px 16px; 
-            border: none; 
-            border-radius: 12px; 
-            cursor: pointer; 
-            font-size: 14px; 
-            font-weight: bold; 
-            margin: 5px; 
-            color: white; 
-            display: inline-flex; 
+        .toolbar {
+            width: 100%;
+            background: #333;
+            padding: 15px;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            text-align: center;
+        }
+
+        .share-btn, .print-btn, .back-btn, .clear-btn, .download-btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            margin: 5px;
+            color: white;
+            display: inline-flex;
             flex-direction: column;
-            align-items: center; 
-            justify-content: center; 
+            align-items: center;
+            justify-content: center;
             gap: 2px;
             vertical-align: middle;
             min-width: 110px;
@@ -48,13 +58,13 @@
             opacity: 0.85;
             letter-spacing: 0.5px;
         }
-        
+
         .share-btn { background: #25d366; }
         .print-btn { background: #e67e22; }
         .back-btn { background: #95a5a6; }
         .clear-btn { background: #c0392b; }
         .download-btn { background: #3498db; }
-        
+
         .whatsapp-icon-img {
             width: 22px;
             height: 22px;
@@ -62,23 +72,23 @@
             margin-bottom: 2px;
         }
 
-        #pdf-content { 
-            width: 210mm; 
-            display: block; 
-            background: white; 
+        #pdf-content {
+            width: 210mm;
+            display: block;
+            background: white;
             padding: 0;
             margin: 0;
         }
 
-        .page { 
-            width: 210mm; 
-            height: 296.8mm; 
-            background-size: 100% 100%; 
-            background-repeat: no-repeat; 
-            position: relative; 
-            background-color: white; 
-            overflow: hidden; 
-            display: block; 
+        .page {
+            width: 210mm;
+            height: 296.8mm;
+            background-size: 100% 100%;
+            background-repeat: no-repeat;
+            position: relative;
+            background-color: white;
+            overflow: hidden;
+            display: block;
             page-break-after: always;
             box-shadow: none;
         }
@@ -88,22 +98,26 @@
         input {
             position: absolute;
             background: rgba(255, 255, 255, 0.2);
-            border: 1px solid rgba(0,0,0,0.1);
+            border: 1px solid rgba(0, 0, 0, 0.1);
             font-size: 15px;
             text-align: center;
             outline: none;
             color: black;
         }
-        .exporting input { border: none !important; background: transparent !important; }
+
+        .exporting input {
+            border: none !important;
+            background: transparent !important;
+        }
 
         /* تموضع الخانات */
         .from-loc { top: 223px; left: 50px; width: 145px; }
         .to-loc { top: 223px; left: 205px; width: 145px; }
 
-        @media print { 
+        @media print {
             .toolbar { display: none !important; }
-            @page { size: A4; margin: 0 !important; } 
-            .page { margin: 0 !important; border: none !important; } 
+            @page { size: A4; margin: 0 !important; }
+            .page { margin: 0 !important; border: none !important; }
         }
     </style>
 </head>
@@ -144,7 +158,7 @@
 
     <script>
         const path = window.location.pathname;
-        const pageID = path.includes('/100/') ? "D100_" : (path.includes('/101/') ? "D101_" : "D102_");
+        const pageID = path.includes('/100/') ? 'D100_' : (path.includes('/101/') ? 'D101_' : 'D102_');
         const allInputs = document.querySelectorAll('input[data-save]');
 
         function getTodayDate() {
@@ -155,106 +169,126 @@
             return `${yyyy}-${mm}-${dd}`;
         }
 
-        window.addEventListener('load', () => {
+        window.addEventListener('DOMContentLoaded', () => {
             const today = getTodayDate();
-            
+
             allInputs.forEach(input => {
                 const keyAttr = input.getAttribute('data-save');
                 const storageKey = pageID + keyAttr;
-                
-                if (keyAttr === 'd6' || keyAttr === 'd7') {
+                const savedVal = localStorage.getItem(storageKey);
+
+                if (savedVal !== null) {
+                    input.value = savedVal;
+                } else if (keyAttr === 'd6' || keyAttr === 'd7') {
                     input.value = today;
                     localStorage.setItem(storageKey, today);
-                } else {
-                    const savedVal = localStorage.getItem(storageKey);
-                    if (savedVal) input.value = savedVal;
                 }
 
                 input.addEventListener('input', () => {
                     localStorage.setItem(storageKey, input.value);
                 });
             });
+
+            bindPdfActions();
+            const printBtn = document.getElementById('printBtn');
+            if (printBtn) {
+                printBtn.addEventListener('click', () => window.print());
+            }
         });
 
-        function clearData() { 
-            if (confirm("هل تريد مسح البيانات؟ (سيتم إعادة تعيين التاريخ عند التحديث)")) { 
-                allInputs.forEach(i => { 
-                    localStorage.removeItem(pageID + i.getAttribute('data-save')); 
-                    i.value = ''; 
-                }); 
+        function clearData() {
+            if (confirm('هل تريد مسح البيانات؟ (سيتم إعادة تعيين التاريخ عند التحديث)')) {
+                allInputs.forEach(i => {
+                    localStorage.removeItem(pageID + i.getAttribute('data-save'));
+                    i.value = '';
+                });
             }
         }
 
         function getPdfOptions() {
             return {
                 margin: 0,
-                filename: 'كشف_الركاب.pdf',
-                image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: { 
-                    scale: 2,           
-                    useCORS: true, 
+                filename: 'تقرير_الفحص.pdf',
+                image: { type: 'jpeg', quality: 0.95 },
+                html2canvas: {
+                    scale: 2,
+                    useCORS: true,
+                    allowTaint: false,
                     logging: false,
-                    scrollX: 0,           
+                    scrollX: 0,
                     scrollY: 0,
-                    windowWidth: 794    
+                    windowWidth: 794
                 },
                 jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
                 pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
             };
         }
 
-        async function generatePdfWorker() {
-            const element = document.getElementById('pdf-content');
-            const opt = getPdfOptions();
+        function createPdfWorker(element) {
             element.classList.add('exporting');
             window.scrollTo(0, 0);
-            return html2pdf().set(opt).from(element);
+            return html2pdf().set(getPdfOptions()).from(element);
         }
 
-        document.getElementById('downloadPdfBtn').addEventListener('click', async function() {
-            const btn = this;
+        function bindPdfActions() {
             const element = document.getElementById('pdf-content');
-            btn.disabled = true;
-            try {
-                const worker = await generatePdfWorker();
-                await worker.save();
-            } catch (err) {
-                console.error(err);
-            } finally {
-                element.classList.remove('exporting');
-                btn.disabled = false;
+            const downloadBtn = document.getElementById('downloadPdfBtn');
+            const shareBtn = document.getElementById('shareBtn');
+
+            if (!element) {
+                console.error('Missing #pdf-content element');
+                return;
             }
-        });
 
-        document.getElementById('shareBtn').addEventListener('click', async function() {
-            const btn = this;
-            const element = document.getElementById('pdf-content');
-            btn.disabled = true;
-            try {
-                const pdfWorker = await generatePdfWorker();
-                
-                if (navigator.share && navigator.canShare) {
-                    const pdfBlob = await pdfWorker.output('blob');
-                    const file = new File([pdfBlob], "كشف_الركاب.pdf", { type: "application/pdf" });
+            if (typeof html2pdf !== 'function') {
+                console.error('html2pdf library is not loaded');
+                return;
+            }
 
-                    if (navigator.canShare({ files: [file] })) {
-                        await navigator.share({ 
-                            files: [file],
-                            title: 'كشف الركاب'
-                        });
-                        return;
+            if (downloadBtn) {
+                downloadBtn.addEventListener('click', async function () {
+                    downloadBtn.disabled = true;
+                    try {
+                        const worker = createPdfWorker(element);
+                        await worker.toPdf().get('pdf').then(() => worker.save());
+                    } catch (err) {
+                        console.error('PDF Download Error:', err);
+                        alert('تعذر تحميل ملف PDF. تأكد من فتح الصفحة عبر HTTPS أو Localhost ومن وجود 0001.jpg.');
+                    } finally {
+                        element.classList.remove('exporting');
+                        downloadBtn.disabled = false;
                     }
-                }
-                await pdfWorker.save();
-            } catch (err) {
-                console.error(err);
-            } finally {
-                element.classList.remove('exporting');
-                btn.disabled = false;
+                });
             }
-        });
 
-        document.getElementById('printBtn').addEventListener('click', () => window.print());
+            if (shareBtn) {
+                shareBtn.addEventListener('click', async function () {
+                    shareBtn.disabled = true;
+                    try {
+                        const worker = createPdfWorker(element);
+                        const pdfBlob = await worker.output('blob');
+                        const file = new File([pdfBlob], 'تقرير_الفحص.pdf', { type: 'application/pdf' });
+
+                        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                            await navigator.share({
+                                files: [file],
+                                title: 'تقرير الفحص'
+                            });
+                        } else {
+                            await worker.save();
+                            alert('المتصفح لا يدعم مشاركة ملف PDF مباشرةً؛ تم تحميل الملف لإرساله عبر واتساب.');
+                        }
+                    } catch (err) {
+                        if (err && err.name === 'AbortError') return;
+                        console.error('WhatsApp Share Error:', err);
+                        alert('تعذر مشاركة الملف عبر واتساب. تأكد من فتح الصفحة عبر HTTPS أو Localhost.');
+                    } finally {
+                        element.classList.remove('exporting');
+                        shareBtn.disabled = false;
+                    }
+                });
+            }
+        }
     </script>
 </body>
 </html>
